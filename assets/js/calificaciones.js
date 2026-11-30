@@ -101,6 +101,7 @@ document.getElementById('cursoAsignatura').addEventListener('change', cargarActi
 // =====================================================================
 // Importar actividades desde CSV a un RA
 // =====================================================================
+let importEstudiantes = []; // columnas de estudiantes del CSV (nombre + matrícula)
 let importFilas = [];      // filas parseadas del CSV (se envían al servidor)
 let importTipos = [];      // tipos de actividad del sistema
 let importRAs = [];        // RA de la asignatura con sus valores para este curso
@@ -136,19 +137,40 @@ function parsearCsv(texto) {
     return filas;
 }
 
+function normTxt(t) { return (t || '').toString().trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+
+// Devuelve { filas, estudiantes }.
+// Formato con notas:  fila 1 = encabezado (cols 6+ = nombres), fila 2 = "Matrícula;;;;;1;2;...",
+// luego una fila por actividad con la nota de cada estudiante en las columnas 6+.
 function filasDesdeCsv(matriz) {
-    if (!matriz.length) return [];
-    // Si la primera fila es encabezado (la columna "Valor" no es numérica), se omite
-    const v = (matriz[0][2] || '').trim().replace(',', '.');
-    const lineaInicial = (v === '' || isNaN(Number(v))) ? 1 : 0;
-    return matriz.slice(lineaInicial).map((c, i) => ({
-        linea: i + 1 + lineaInicial,
+    if (!matriz.length) return { filas: [], estudiantes: [] };
+    const COL_NOTAS = 5;
+    const idxMat = matriz.slice(0, 3).findIndex(f => normTxt(f[0]).startsWith('matricula'));
+
+    let estudiantes = [], inicio, cols = [];
+    if (idxMat >= 1) {
+        const nombres = matriz[idxMat - 1], mats = matriz[idxMat];
+        for (let j = COL_NOTAS; j < Math.max(nombres.length, mats.length); j++) {
+            const nombre = (nombres[j] || '').trim(), matricula = (mats[j] || '').trim();
+            if (nombre === '' && matricula === '') continue;   // columnas vacías al final
+            estudiantes.push({ nombre, matricula }); cols.push(j);
+        }
+        inicio = idxMat + 1;
+    } else {
+        // Sin fila de matrículas: si la primera fila es encabezado (Valor no numérico), se omite
+        const v = (matriz[0][2] || '').trim().replace(',', '.');
+        inicio = (v === '' || isNaN(Number(v))) ? 1 : 0;
+    }
+    const filas = matriz.slice(inicio).map((c, i) => ({
+        linea: inicio + i + 1,
         nombre: (c[0] || '').trim(),
         descripcion: (c[1] || '').trim(),
         valor: (c[2] || '').trim(),
         tipo: (c[3] || '').trim(),
         fecha: (c[4] || '').trim(),
+        ...(estudiantes.length ? { notas: cols.map(j => (c[j] || '').trim()) } : {}),
     }));
+    return { filas, estudiantes };
 }
 
 async function leerArchivoTexto(archivo) {
@@ -161,7 +183,7 @@ async function leerArchivoTexto(archivo) {
 async function abrirModalImportar() {
     const combo = comboActual();
     if (!combo) return;
-    importFilas = []; importListo = false;
+    importFilas = []; importEstudiantes = []; importListo = false;
     document.getElementById('alertaImportar').innerHTML = '';
     document.getElementById('importArchivo').value = '';
     document.getElementById('importVistaPrevia').style.display = 'none';
@@ -200,6 +222,7 @@ function cuerpoImportacion(simular) {
         recuperacion: parseInt(document.getElementById('importNivel').value) || 0,
         simular,
         filas: importFilas,
+        estudiantes: importEstudiantes,
     };
 }
 
@@ -258,22 +281,55 @@ function pintarVistaPrevia({ filas, resumen }) {
             </td>
             <td class="num" style="min-width:90px;"><input type="number" data-i="${i}" data-campo="valor" min="0.01" step="0.01" value="${f.valor_original != null ? f.valor_original : ''}" style="width:80px; text-align:right;"></td>
             <td class="num" style="${cambio ? 'font-weight:700; color:var(--color-tardanza);' : ''}">${f.estado === 'ok' ? fmtPts(f.valor_final) : '—'}</td>
+            <td class="num">${f.domina != null && f.estado !== 'error' ? `<span style="color:var(--color-present);">${f.domina}</span> / <span style="color:var(--color-absent);">${f.no_ejecutada}</span>` : '—'}</td>
             <td style="color:${color};">${txt}${f.mensaje ? `<br><span style="font-size:0.8em;">${escaparHtml(f.mensaje)}</span>` : ''}</td>
         </tr>`;
     }).join('');
 
-    importListo = resumen.a_importar > 0 && resumen.con_error === 0 && !resumen.error_tope;
+    pintarPanelEstudiantes(resumen.notas);
+    importListo = resumen.a_importar > 0 && resumen.con_error === 0 && !resumen.error_tope && !(resumen.notas && resumen.notas.error);
     document.getElementById('btnConfirmarImportar').disabled = !importListo;
+}
+
+
+function pintarPanelEstudiantes(n) {
+    const el = document.getElementById('importEstudiantes');
+    if (!n) { el.innerHTML = ''; return; }
+    const ok = n.columnas.filter(c => c.estado === 'ok');
+    const malas = n.columnas.filter(c => c.estado !== 'ok');
+    const revisar = ok.filter(c => c.revisar);
+    const motivo = { sin_matricula: 'sin matrícula', no_encontrada: 'matrícula no existe en el curso', repetida: 'matrícula repetida' };
+    let h = `<div style="border:1px solid var(--color-border, #ddd); border-radius:8px; padding:10px 12px;">`;
+    h += `<strong>Estudiantes:</strong> ${ok.length} de ${n.total_estudiantes} del curso vienen en el archivo. `;
+    h += `Nota mayor que 0 → <strong>Domina</strong>; 0 → <strong>No ejecutada</strong>.`;
+    if (n.error) h += `<br><span style="color:var(--color-absent); font-weight:600;">${escaparHtml(n.error)}</span>`;
+    if (n.sin_columna.length) {
+        h += `<br><span style="color:var(--color-tardanza); font-weight:600;">⚠ ${n.sin_columna.length} estudiante(s) sin matrícula en el archivo (retirados o sin asignación): quedan en No ejecutada / 0 en todas las actividades:</span> `
+            + n.sin_columna.map(e => `${escaparHtml(e.matricula || 's/m')} · ${escaparHtml(e.nombre)}`).join('; ') + '.';
+    }
+    if (malas.length) {
+        h += `<br><span style="color:var(--color-absent);">Columnas ignoradas:</span> `
+            + malas.map(c => `${escaparHtml(c.nombre_csv || '—')} (${escaparHtml(c.matricula || 'vacía')}: ${motivo[c.estado]})`).join('; ') + '.';
+    }
+    if (revisar.length) {
+        h += `<br><span style="color:var(--color-tardanza);">Revisa estos nombres, no coinciden con el sistema:</span> `
+            + revisar.map(c => `${escaparHtml(c.nombre_csv)} → ${escaparHtml(c.estudiante)} (mat. ${escaparHtml(c.matricula)})`).join('; ') + '.';
+    }
+    h += `<details style="margin-top:6px;"><summary style="cursor:pointer;">Ver coincidencia matrícula → estudiante</summary><div style="max-height:160px; overflow:auto; font-size:0.9em; margin-top:4px;">`
+        + ok.map(c => `${escaparHtml(c.matricula)} · ${escaparHtml(c.nombre_csv || '—')} → <strong>${escaparHtml(c.estudiante)}</strong>${c.revisar ? ' ⚠' : ''}`).join('<br>')
+        + `</div></details></div>`;
+    el.innerHTML = h;
 }
 
 async function alElegirArchivo() {
     const archivo = document.getElementById('importArchivo').files[0];
-    importFilas = [];
+    importFilas = []; importEstudiantes = [];
     document.getElementById('importVistaPrevia').style.display = 'none';
     document.getElementById('btnConfirmarImportar').disabled = true;
     if (!archivo) return;
     try {
-        importFilas = filasDesdeCsv(parsearCsv(await leerArchivoTexto(archivo)));
+        const parsed = filasDesdeCsv(parsearCsv(await leerArchivoTexto(archivo)));
+        importFilas = parsed.filas; importEstudiantes = parsed.estudiantes;
         if (!importFilas.length) { importAlerta('El archivo está vacío o no tiene el formato esperado.'); return; }
         if (importFilas.length > 200) { importAlerta('El archivo tiene más de 200 filas. Divídelo en varios archivos.'); importFilas = []; return; }
         await actualizarVistaPrevia();
@@ -289,6 +345,7 @@ async function confirmarImportacion() {
         cerrarModalImportar();
         mostrarAlerta('alertaCalificaciones',
             `Se importaron ${r.importadas} actividad(es)` + (r.omitidas ? ` (${r.omitidas} omitida(s) por duplicadas)` : '') +
+            (r.calificaciones ? `. Se registraron ${r.calificaciones} calificaciones de estudiantes` : '') +
             (r.resumen.ajustado ? '. Los valores se ajustaron para igualar el valor del RA.' : '.'), 'exito');
         cargarActividades();
     } catch (err) {
@@ -299,9 +356,10 @@ async function confirmarImportacion() {
 
 function descargarPlantillaCsv() {
     const lineas = [
-        'Nombre actividad;Descripción;Valor;Tipo de actividad;Fecha',
-        'Infografía de gestores de BD;Realizar una infografía sobre un gestor de base de datos;5;Actividad grupal;15/09/2026',
-        'Quiz de repaso;Quiz hecho en Kahoot;3;Otros;2026-09-20',
+        'Nombre actividad;Descripción;Valor;Tipo de actividad;Fecha;Ana Pérez;Luis Gómez;Marta Díaz',
+        'Matrícula;;;;;1;2;4',
+        'Infografía de gestores de BD;Realizar una infografía sobre un gestor de base de datos;5;Actividad grupal;15/09/2026;5;0;5',
+        'Quiz de repaso;Quiz hecho en Kahoot;3;Otros;2026-09-20;3;3;0',
     ];
     const blob = new Blob(['\uFEFF' + lineas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
