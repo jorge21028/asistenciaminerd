@@ -166,6 +166,7 @@ function filasDesdeCsv(matriz) {
         nombre: (c[0] || '').trim(),
         descripcion: (c[1] || '').trim(),
         valor: (c[2] || '').trim(),
+        valor_base: (c[2] || '').trim(),   // valor del CSV: no cambia al editar el valor; las notas se miden contra él
         tipo: (c[3] || '').trim(),
         fecha: (c[4] || '').trim(),
         ...(estudiantes.length ? { notas: cols.map(j => (c[j] || '').trim()) } : {}),
@@ -281,7 +282,7 @@ function pintarVistaPrevia({ filas, resumen }) {
             </td>
             <td class="num" style="min-width:90px;"><input type="number" data-i="${i}" data-campo="valor" min="0.01" step="0.01" value="${f.valor_original != null ? f.valor_original : ''}" style="width:80px; text-align:right;"></td>
             <td class="num" style="${cambio ? 'font-weight:700; color:var(--color-tardanza);' : ''}">${f.estado === 'ok' ? fmtPts(f.valor_final) : '—'}</td>
-            <td class="num">${f.domina != null && f.estado !== 'error' ? `<span style="color:var(--color-present);">${f.domina}</span> / <span style="color:var(--color-absent);">${f.no_ejecutada}</span>` : '—'}</td>
+            <td class="num">${f.domina != null && f.estado !== 'error' ? `<span style="color:var(--color-present);">${f.domina}</span> / <span style="color:var(--color-tardanza);">${f.parcial}</span> / <span style="color:var(--color-absent);">${f.no_ejecutada}</span>` : '—'}</td>
             <td style="color:${color};">${txt}${f.mensaje ? `<br><span style="font-size:0.8em;">${escaparHtml(f.mensaje)}</span>` : ''}</td>
         </tr>`;
     }).join('');
@@ -301,7 +302,7 @@ function pintarPanelEstudiantes(n) {
     const motivo = { sin_matricula: 'sin matrícula', no_encontrada: 'matrícula no existe en el curso', repetida: 'matrícula repetida' };
     let h = `<div style="border:1px solid var(--color-border, #ddd); border-radius:8px; padding:10px 12px;">`;
     h += `<strong>Estudiantes:</strong> ${ok.length} de ${n.total_estudiantes} del curso vienen en el archivo. `;
-    h += `Nota mayor que 0 → <strong>Domina</strong>; 0 → <strong>No ejecutada</strong>.`;
+    h += `La rúbrica se llena según la nota respecto al valor de la actividad en el CSV: 100 % Domina, 75 % Competente, 50 % En desarrollo, 25 % Inicial, 0 No ejecutada (los porcentajes intermedios se reparten entre los criterios).`;
     if (n.error) h += `<br><span style="color:var(--color-absent); font-weight:600;">${escaparHtml(n.error)}</span>`;
     if (n.sin_columna.length) {
         h += `<br><span style="color:var(--color-tardanza); font-weight:600;">⚠ ${n.sin_columna.length} estudiante(s) sin matrícula en el archivo (retirados o sin asignación): quedan en No ejecutada / 0 en todas las actividades:</span> `
@@ -358,8 +359,8 @@ function descargarPlantillaCsv() {
     const lineas = [
         'Nombre actividad;Descripción;Valor;Tipo de actividad;Fecha;Ana Pérez;Luis Gómez;Marta Díaz',
         'Matrícula;;;;;1;2;4',
-        'Infografía de gestores de BD;Realizar una infografía sobre un gestor de base de datos;5;Actividad grupal;15/09/2026;5;0;5',
-        'Quiz de repaso;Quiz hecho en Kahoot;3;Otros;2026-09-20;3;3;0',
+        'Infografía de gestores de BD;Realizar una infografía sobre un gestor de base de datos;10;Actividad grupal;15/09/2026;10;0;7,5',
+        'Quiz de repaso;Quiz hecho en Kahoot;8;Otros;2026-09-20;8;4;0',
     ];
     const blob = new Blob(['\uFEFF' + lineas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');

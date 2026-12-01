@@ -46,7 +46,7 @@ titulo: Calificaciones
             <h3 style="margin:0;">⬆ Importar actividades desde CSV</h3>
             <button type="button" class="btn secundario chico" id="btnCerrarImportar">✕</button>
         </div>
-        <p class="subtitulo">Columnas: <strong>Nombre actividad, Descripción, Valor, Tipo de actividad, Fecha</strong>. Opcional: a partir de la 6.ª columna, una por estudiante, con una fila <strong>Matrícula</strong> debajo del encabezado. Nota mayor que 0 = <strong>Domina</strong>; 0 = <strong>No ejecutada</strong>; matrícula que no aparece en el archivo = 0 (retirado / no realizó la asignación).</p>
+        <p class="subtitulo">Columnas: <strong>Nombre actividad, Descripción, Valor, Tipo de actividad, Fecha</strong>. Opcional: a partir de la 6.ª columna, una por estudiante, con una fila <strong>Matrícula</strong> debajo del encabezado. La rúbrica se llena según la nota obtenida respecto al valor de la actividad (nota completa = <strong>Domina</strong>, 0 = <strong>No ejecutada</strong>, intermedias = niveles proporcionales). Matrícula que no aparece en el archivo = 0 (retirado / no realizó la asignación).</p>
         <div id="alertaImportar"></div>
 
         <div class="fila-form">
@@ -91,7 +91,7 @@ titulo: Calificaciones
             <p class="horario-info-sub" style="color:var(--color-ink-soft); margin:0 0 8px;">Puedes cambiar el tipo, la fecha y el valor de cada actividad directamente en la tabla. Si el CSV no trae fecha, se usa la de hoy.</p>
             <div class="tabla-wrap" style="max-height:340px; overflow:auto;">
                 <table>
-                    <thead><tr><th>#</th><th>Actividad</th><th>Tipo</th><th>Fecha</th><th class="num">Valor</th><th class="num">Valor final</th><th class="num" title="Estudiantes en Domina / No ejecutada">Domina / No ej.</th><th>Estado</th></tr></thead>
+                    <thead><tr><th>#</th><th>Actividad</th><th>Tipo</th><th>Fecha</th><th class="num">Valor</th><th class="num">Valor final</th><th class="num" title="Estudiantes con nota completa / parcial / en cero">Compl. / Parc. / 0</th><th>Estado</th></tr></thead>
                     <tbody id="importTabla"></tbody>
                 </table>
             </div>
