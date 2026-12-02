@@ -56,6 +56,12 @@ async function actualizarOpcionesTipo() {
         optUnidad.disabled = false;
         optUnidad.textContent = 'Por RA / competencia';
     }
+    // El reporte de módulo completo solo aplica a técnico-profesional (con RA)
+    const optModulo = document.querySelector('#tipoReporte option[value="modulo"]');
+    const esTecnico = !!(combo && combo.asignatura && combo.asignatura.tipo === 'tecnico');
+    optModulo.disabled = !esTecnico;
+    optModulo.textContent = esTecnico ? 'Módulo completo (todos los RA)' : 'Módulo completo (solo técnico-profesional)';
+    if (!esTecnico && document.getElementById('tipoReporte').value === 'modulo') document.getElementById('tipoReporte').value = 'anual';
     document.getElementById('labelSelectUnidad').textContent = (combo && combo.asignatura && combo.asignatura.tipo === 'tecnico') ? 'RA' : 'Competencia';
 }
 
@@ -157,6 +163,42 @@ function celdasRA(d) {
         `<td class="num" style="font-weight:700;">${num(d.total)}</td>`;
 }
 
+
+// ---------------------------------------------------------------------
+// Módulo completo: todos los RA con CRA / RP1 / RP2 / RP3 / Total RA
+// ---------------------------------------------------------------------
+function renderModulo(data) {
+    const thRAs = data.ras.map(r =>
+        `<th class="num" colspan="5" title="${escaparHtml((r.codigo ? r.codigo + ': ' : '') + r.titulo)}">${escaparHtml(r.codigo || r.titulo)} (${r.valor} pts)</th>`).join('');
+    const thSub = data.ras.map(() => thSubcolumnasRA()).join('');
+
+    const filas = data.estudiantes.map(e => `<tr ${claseFila(e.aprobado)}>
+            <td class="num">${escaparHtml(e.matricula || '—')}</td>
+            <td class="nombre-estudiante">${escaparHtml(e.nombre)}</td>
+            ${data.ras.map(r => celdasRA(e.ras[r.id])).join('')}
+            <td class="num" style="font-weight:700;">${e.total_modulo}</td>
+            <td class="num">${e.ras_aprobados}/${data.ras.length}</td>
+            <td class="num">${e.porcentaje !== null ? e.porcentaje + '%' + marca(e.porcentaje, data.minmax) : '—'}</td>
+            <td class="num">${estadoTexto(e.aprobado)}</td>
+        </tr>`).join('');
+
+    document.getElementById('contenedorReporte').innerHTML = `
+        <div class="card">
+            <h3>Módulo completo — ${escaparHtml(data.encabezado.asignatura)} <span style="font-weight:400; color:var(--color-ink-soft);">(${data.ras.length} RA · ${data.valor_modulo} pts)</span></h3>
+            <div class="tabla-wrap">
+                <table id="tablaReporte">
+                    <tbody>${filasEncabezado(data.encabezado)}${filaMinMax(data.minmax)}</tbody>
+                    <thead>
+                        <tr><th class="num" rowspan="2">Matrícula</th><th rowspan="2">Estudiante</th>${thRAs}<th class="num" rowspan="2">Total módulo</th><th class="num" rowspan="2">RA aprobados</th><th class="num" rowspan="2">%</th><th class="num" rowspan="2">Estado</th></tr>
+                        <tr>${thSub}</tr>
+                    </thead>
+                    <tbody>${filas}</tbody>
+                </table>
+            </div>
+        </div>
+    `;
+}
+
 // ---------------------------------------------------------------------
 // Generar
 // ---------------------------------------------------------------------
@@ -188,6 +230,10 @@ async function generarReporte() {
             params += `&curso_id=${combo.cursoId}&asignatura_id=${combo.asignaturaId}&periodo_id=${perId}`;
             const data = await apiFetch(`calif_reportes.php?${params}`);
             renderPeriodo(data);
+        } else if (tipo === 'modulo') {
+            params += `&curso_id=${combo.cursoId}&asignatura_id=${combo.asignaturaId}`;
+            const data = await apiFetch(`calif_reportes.php?${params}`);
+            renderModulo(data);
         } else {
             params += `&curso_id=${combo.cursoId}&asignatura_id=${combo.asignaturaId}`;
             const data = await apiFetch(`calif_reportes.php?${params}`);
