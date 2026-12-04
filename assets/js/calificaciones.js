@@ -250,7 +250,8 @@ function pintarVistaPrevia({ filas, resumen }) {
         ? `${resumen.ra_codigo || 'RA'} vale ${fmtPts(resumen.valor_ra)} pts · ya asignados${nivel ? ' en R' + nivel : ''}: ${fmtPts(resumen.usado)} pts · disponibles: ${fmtPts(resumen.disponible)} pts.`
         : `${resumen.ra_codigo || 'RA'} no tiene valor definido: los valores se importan tal como vienen en el CSV.`;
 
-    let html = `<strong>${resumen.a_importar}</strong> actividad(es) a importar`;
+    let html = `<strong>${resumen.a_importar}</strong> actividad(es) nueva(s) a crear`;
+    if (resumen.a_actualizar) html += ` · <span style="color:var(--color-excusa);"><strong>${resumen.a_actualizar}</strong> ya existe(n): solo se actualizan sus calificaciones</span>`;
     if (resumen.duplicadas) html += ` · <span style="color:var(--color-tardanza);">${resumen.duplicadas} omitida(s) por duplicadas</span>`;
     if (resumen.con_error) html += ` · <span style="color:var(--color-absent);">${resumen.con_error} con error</span>`;
     html += `<br>Suma de los valores: <strong>${fmtPts(resumen.suma_original)}</strong> pts → suma a importar: <strong>${fmtPts(resumen.suma_final)}</strong> pts`;
@@ -258,7 +259,7 @@ function pintarVistaPrevia({ filas, resumen }) {
     if (resumen.error_tope) html += `<br><span style="color:var(--color-absent); font-weight:600;">${escaparHtml(resumen.error_tope)}</span>`;
     document.getElementById('importResumen').innerHTML = html;
 
-    const etiqueta = { ok: ['OK', 'var(--color-present)'], duplicada: ['Omitida', 'var(--color-tardanza)'], error: ['Error', 'var(--color-absent)'] };
+    const etiqueta = { ok: ['Nueva', 'var(--color-present)'], actualizar: ['Actualizar notas', 'var(--color-excusa)'], duplicada: ['Omitida', 'var(--color-tardanza)'], error: ['Error', 'var(--color-absent)'] };
     const origenTxt = {
         no_reconocido: f => `No reconocido: «${f.tipo_texto}». Elige el tipo correcto.`,
         vacio: () => 'Sin tipo en el CSV. Elige uno.',
@@ -271,6 +272,10 @@ function pintarVistaPrevia({ filas, resumen }) {
         return `<tr>
             <td>${f.linea}</td>
             <td><strong>${escaparHtml(f.nombre || '—')}</strong>${f.descripcion ? `<br><span style="color:var(--color-ink-soft); font-size:0.85em;">${escaparHtml(f.descripcion.slice(0, 90))}${f.descripcion.length > 90 ? '…' : ''}</span>` : ''}</td>
+            ${f.estado === 'actualizar' ? `
+            <td>${escaparHtml(f.tipo_resuelto || '—')}</td>
+            <td>${f.fecha ? new Date(f.fecha + 'T12:00:00').toLocaleDateString('es-DO') : '—'}</td>
+            <td class="num" style="color:var(--color-ink-soft);">${fmtPts(f.valor_final)}</td>` : `
             <td style="min-width:170px;">
                 <select data-i="${i}" data-campo="tipo" style="width:100%; ${estiloAviso}"><option value="">—</option>${opcionesTipo(f.tipo_id)}</select>
                 ${f.valor_directo ? `<input type="text" data-i="${i}" data-campo="tipo_personalizado" maxlength="100" value="${escaparHtml(f.tipo_personalizado || '')}" placeholder="¿Qué tipo es?" style="width:100%; margin-top:4px;">` : ''}
@@ -280,15 +285,15 @@ function pintarVistaPrevia({ filas, resumen }) {
                 <input type="date" data-i="${i}" data-campo="fecha" value="${f.fecha || ''}" style="width:100%;">
                 ${f.fecha_por_defecto ? '<span style="display:block; font-size:0.75em; color:var(--color-ink-soft); margin-top:2px;">Hoy (sin fecha en el CSV)</span>' : ''}
             </td>
-            <td class="num" style="min-width:90px;"><input type="number" data-i="${i}" data-campo="valor" min="0.01" step="0.01" value="${f.valor_original != null ? f.valor_original : ''}" style="width:80px; text-align:right;"></td>
-            <td class="num" style="${cambio ? 'font-weight:700; color:var(--color-tardanza);' : ''}">${f.estado === 'ok' ? fmtPts(f.valor_final) : '—'}</td>
+            <td class="num" style="min-width:90px;"><input type="number" data-i="${i}" data-campo="valor" min="0.01" step="0.01" value="${f.valor_original != null ? f.valor_original : ''}" style="width:80px; text-align:right;"></td>`}
+            <td class="num" style="${cambio ? 'font-weight:700; color:var(--color-tardanza);' : ''}">${f.estado === 'ok' || f.estado === 'actualizar' ? fmtPts(f.valor_final) : '—'}</td>
             <td class="num">${f.domina != null && f.estado !== 'error' ? `<span style="color:var(--color-present);">${f.domina}</span> / <span style="color:var(--color-tardanza);">${f.parcial}</span> / <span style="color:var(--color-absent);">${f.no_ejecutada}</span>` : '—'}</td>
             <td style="color:${color};">${txt}${f.mensaje ? `<br><span style="font-size:0.8em;">${escaparHtml(f.mensaje)}</span>` : ''}</td>
         </tr>`;
     }).join('');
 
     pintarPanelEstudiantes(resumen.notas);
-    importListo = resumen.a_importar > 0 && resumen.con_error === 0 && !resumen.error_tope && !(resumen.notas && resumen.notas.error);
+    importListo = (resumen.a_importar + (resumen.a_actualizar || 0)) > 0 && resumen.con_error === 0 && !resumen.error_tope && !(resumen.notas && resumen.notas.error);
     document.getElementById('btnConfirmarImportar').disabled = !importListo;
 }
 
@@ -344,10 +349,13 @@ async function confirmarImportacion() {
     try {
         const r = await apiFetch('calif_actividades_importar.php', { method: 'POST', body: cuerpoImportacion(false) });
         cerrarModalImportar();
+        const partes = [];
+        if (r.importadas) partes.push(`${r.importadas} actividad(es) creada(s)`);
+        if (r.actualizadas) partes.push(`calificaciones actualizadas en ${r.actualizadas} actividad(es) existente(s)`);
         mostrarAlerta('alertaCalificaciones',
-            `Se importaron ${r.importadas} actividad(es)` + (r.omitidas ? ` (${r.omitidas} omitida(s) por duplicadas)` : '') +
-            (r.calificaciones ? `. Se registraron ${r.calificaciones} calificaciones de estudiantes` : '') +
-            (r.resumen.ajustado ? '. Los valores se ajustaron para igualar el valor del RA.' : '.'), 'exito');
+            partes.join(' y ').replace(/^./, c => c.toUpperCase()) +
+            (r.omitidas ? ` (${r.omitidas} omitida(s))` : '') +
+            (r.resumen.ajustado ? '. Los valores nuevos se ajustaron para igualar el valor del RA.' : '.'), 'exito');
         cargarActividades();
     } catch (err) {
         importAlerta(err.message);
